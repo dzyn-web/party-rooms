@@ -62,9 +62,10 @@ function toast(text) {
 }
 
 // ---------- Вход ----------
+// «Сохранить пароль»: localStorage живёт, пока его не стереть; без галочки — только до закрытия вкладки
 function logout() {
   password = '';
-  try { sessionStorage.removeItem('pr-pass'); } catch {}
+  try { sessionStorage.removeItem('pr-pass'); localStorage.removeItem('pr-pass'); } catch {}
   $('app').hidden = true;
   $('login').hidden = false;
 }
@@ -76,7 +77,7 @@ $('login-form').addEventListener('submit', async (e) => {
   $('login-btn').disabled = true;
   try {
     await refresh();
-    try { sessionStorage.setItem('pr-pass', password); } catch {}
+    try { ($('login-remember').checked ? localStorage : sessionStorage).setItem('pr-pass', password); } catch {}
     $('login').hidden = true;
     $('app').hidden = false;
   } catch (err) { $('login-error').textContent = err.message; password = ''; }
@@ -90,12 +91,13 @@ async function refresh() {
 }
 
 function render() {
-  $('clock').textContent = dayText(st.now) + ', ' + hhmm(st.now) + ' по Иркутску';
+  $('clock').textContent = 'Обновлено: ' + dayText(st.now) + ', ' + hhmm(st.now) + ' по Иркутску';
   const pending = st.bookings.filter((b) => b.status === 'new');
   document.title = (pending.length ? `(${pending.length}) ` : '') + 'Админка — Party Rooms';
   $('inbox').innerHTML = pending.length
     ? `<p class="inbox-title">Новые брони с сайта — позвоните гостю, примите предоплату и подтвердите</p><div class="inbox">${pending.map((b) => card(b, { req: true })).join('')}</div>`
     : '';
+  renderHallCal();
   renderList();
 }
 
@@ -131,7 +133,7 @@ function groupByDay(list) {
 
 // История за период (прошедшие брони и календарь) — кэшируем на минуту
 const historyCache = new Map();
-async function history(from, to) {
+async function loadHistory(from, to) {
   const key = from + ':' + to;
   const hit = historyCache.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit.list;
@@ -140,68 +142,78 @@ async function history(from, to) {
   return r.bookings;
 }
 
-let calMonth = null, calDay = null;
+let calMonth = null, calDay = null, calHall = null;
 async function renderList() {
   const box = $('bookings');
   if (filter === 'done') {
     box.innerHTML = '<p class="empty">Загружаем…</p>';
     const today = keyOf(st.now);
     try {
-      const list = (await history(addDays(today, -90), today)).filter((b) => b.end <= st.now).sort((a, b) => b.start - a.start);
+      const list = (await loadHistory(addDays(today, -90), today)).filter((b) => b.end <= st.now).sort((a, b) => b.start - a.start);
       box.innerHTML = list.length ? groupByDay(list) : '<p class="empty">Завершённых броней за последние 3 месяца нет.</p>';
     } catch (err) { box.innerHTML = `<p class="empty">${esc(err.message)}</p>`; }
     return;
   }
-  if (filter === 'cal') return renderCalendar();
   const list = st.bookings.filter((b) => b.status === 'confirmed' && b.end > st.now);
   box.innerHTML = list.length ? groupByDay(list) : '<p class="empty">Подтверждённых броней пока нет.</p>';
 }
 
-// Календарь: месяц, под числом — первые буквы студий с заездом; нажали день — видно заезды и кто проживает
-async function renderCalendar() {
+// Календарь занятости выбранной студии: каждая клетка — ночь с этой даты (заезд 18:00, выезд 12:00).
+// Красный — бронь с сайта, зелёный — с Авито или по звонку. Нажали день — бронь или кнопка «Забронировать»
+const SRC_SHORT = { site: 'сайт', avito: 'Авито', phone: 'звонок' };
+async function renderHallCal() {
   const today = keyOf(st.now);
   if (!calMonth) calMonth = today.slice(0, 7);
+  if (!calHall || !hallById(calHall)) calHall = st.halls[0].id;
+  $('hall-tabs').innerHTML = st.halls.map((h) => `<button type="button" class="hall-tab" data-cal-hall="${h.id}" aria-pressed="${h.id === calHall}">${esc(h.name)}</button>`).join('');
   const [y, m] = calMonth.split('-').map(Number);
   const first = `${calMonth}-01`;
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const box = $('bookings');
+  const box = $('cal');
   let list = [];
-  try { list = await history(first, `${calMonth}-${pad(days)}`); } catch (err) { box.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
-  const byDay = {};
-  for (const b of list) (byDay[keyOf(b.start)] ||= []).push(b);
+  try { list = (await loadHistory(first, `${calMonth}-${pad(days)}`)).filter((b) => b.hallId === calHall); }
+  catch (err) { box.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
+  const nightOf = (key) => { const a = keyToMin(key) + st.checkinHour * 60, z = keyToMin(addDays(key, 1)) + st.checkoutHour * 60; return list.find((b) => b.start < z && b.end > a); };
   const offset = (new Date(first + 'T00:00:00Z').getUTCDay() + 6) % 7;
   let cells = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'].map((w) => `<span class="pc-wd">${w}</span>`).join('') + '<span></span>'.repeat(offset);
   for (let d = 1; d <= days; d++) {
     const key = `${calMonth}-${pad(d)}`;
-    const ins = byDay[key] || [];
-    cells += `<button type="button" class="pc-day${key === today ? ' today' : ''}${key === calDay ? ' on' : ''}${key < today ? ' past' : ''}" data-day="${key}">
-      <b>${d}</b>${ins.length ? `<i>${ins.map((b) => esc(hallById(b.hallId)?.name.slice(0, 1))).join(' ')}</i>` : ''}</button>`;
+    const b = nightOf(key);
+    const cls = b ? (b.source === 'site' ? ' site' : ' own') + (b.status === 'new' ? ' wait' : '') : '';
+    cells += `<button type="button" class="pc-day${cls}${key === today ? ' today' : ''}${key === calDay ? ' on' : ''}${key < today ? ' past' : ''}" data-day="${key}"
+      aria-label="${d} ${MONTHS[m - 1]}: ${b ? 'занято, ' + (SOURCE_TITLE[b.source] || '').toLowerCase() : 'свободно'}"><b>${d}</b>${b ? `<i>${SRC_SHORT[b.source] || ''}</i>` : ''}</button>`;
   }
-  let dayList = '<p class="hint">Нажмите на день — покажем заезды и кто в какой студии. Буквы под числом — студии с заездом в этот день.</p>';
-  if (calDay) {
-    const a = keyToMin(calDay), b2 = keyToMin(addDays(calDay, 1));
-    const ins = list.filter((b) => keyOf(b.start) === calDay);
-    const staying = list.filter((b) => keyOf(b.start) !== calDay && b.start < b2 && b.end > a + 12 * 60);
-    dayList = `<p class="day-label">${dayText(keyToMin(calDay))}</p>` +
-      (ins.length ? `<p class="pc-sub">Заезды</p>${ins.map((b) => card(b)).join('')}` : '<p class="empty">Заездов в этот день нет.</p>') +
-      (staying.length ? `<p class="pc-sub">Ещё проживают с прошлых дней</p>${staying.map((b) => card(b)).join('')}` : '');
+  const hall = hallById(calHall);
+  let detail = '<p class="hint">Нажмите на день — покажем бронь или запишем новую.</p>';
+  if (calDay && calDay.slice(0, 7) === calMonth) {
+    const b = nightOf(calDay);
+    detail = `<p class="day-label">${esc(hall.name)} · ${dayText(keyToMin(calDay))}</p>` + (b ? card(b)
+      : calDay < today ? '<p class="empty">В этот день студия была свободна.</p>'
+      : `<p class="empty">Свободно.</p><button class="btn btn-primary btn-sm" type="button" data-book-day="${calDay}">Забронировать ${esc(hall.name)} с ${dateParen(keyToMin(calDay))}</button>`);
   }
   box.innerHTML = `<div class="pcal">
       <div class="pc-head"><button type="button" class="icon-btn" data-cal="-1" aria-label="Предыдущий месяц">‹</button><b>${MONTHS_TITLE[m - 1]} ${y}</b><button type="button" class="icon-btn" data-cal="1" aria-label="Следующий месяц">›</button></div>
       <div class="pc-grid">${cells}</div>
-    </div>${dayList}`;
+      <div class="pc-legend"><span><i class="lg site"></i>С сайта</span><span><i class="lg own"></i>С Авито или по звонку</span><span><i class="lg"></i>Свободно</span></div>
+    </div><div class="pc-detail">${detail}</div>`;
 }
-$('bookings').addEventListener('click', (e) => {
+$('hall-tabs').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-cal-hall]');
+  if (t) { calHall = Number(t.dataset.calHall); renderHallCal(); }
+});
+$('cal').addEventListener('click', (e) => {
   const nav = e.target.closest('[data-cal]');
   if (nav) {
     const [y, m] = calMonth.split('-').map(Number);
     calMonth = new Date(Date.UTC(y, m - 1 + Number(nav.dataset.cal), 1)).toISOString().slice(0, 7);
     calDay = null;
-    renderCalendar();
+    renderHallCal();
     return;
   }
+  const add = e.target.closest('[data-book-day]');
+  if (add) { openForm(calHall, { date: add.dataset.bookDay, checkout: addDays(add.dataset.bookDay, 1) }); return; }
   const day = e.target.closest('[data-day]');
-  if (day) { calDay = day.dataset.day; renderCalendar(); }
+  if (day) { calDay = day.dataset.day; renderHallCal(); }
 });
 $('filters').onclick = (e) => {
   const b = e.target.closest('[data-filter]');
@@ -225,6 +237,13 @@ document.addEventListener('click', async (e) => {
     await refresh();
   } catch (err) { toast(err.message); b.disabled = false; }
 });
+
+// ---------- Окно: каждый раз открывается с самого верха, крестик закреплён (admin.css) ----------
+{
+  const modal = $('modal');
+  const show = modal.showModal.bind(modal);
+  modal.showModal = () => { show(); modal.scrollTop = 0; };
+}
 
 // ---------- Бронь по звонку или с Авито: сразу подтверждена, даты закрываются на сайте ----------
 $('new-booking').onclick = () => openForm(st.halls[0].id);
@@ -332,7 +351,7 @@ function openForm(hallId, keep = {}) {
 
 // ---------- Цены: студии по дням недели, доплата за гостя и особые даты (праздники) ----------
 // Сохраняются в Google — сайт сразу считает по новым ценам, перезаливать ничего не нужно
-const DAY_TITLES = [['priceWeekday', 'Вс–чт'], ['priceFriday', 'Пятница'], ['priceSaturday', 'Суббота'], ['extraGuestPrice', 'Доплата за гостя сверх 8'], ['priceNewYear', 'Новый год, 31.12–02.01 (за двое суток)']];
+const DAY_TITLES = [['priceWeekday', 'Вс–чт'], ['priceFriday', 'Пятница'], ['priceSaturday', 'Суббота'], ['extraGuestPrice', 'За гостя сверх 8'], ['priceNewYear', 'Новый год, 31.12–02.01 (за двое суток)']];
 $('price-settings').onclick = async () => {
   $('modal-body').innerHTML = '<h2>Цены</h2><p class="hint">Загружаем…</p>';
   if (!$('modal').open) $('modal').showModal();
@@ -472,8 +491,8 @@ function shrinkImage(file) {
 }
 
 // ---------- Старт ----------
-try { password = sessionStorage.getItem('pr-pass') || ''; } catch {}
+try { password = localStorage.getItem('pr-pass') || sessionStorage.getItem('pr-pass') || ''; } catch {}
 if (!API) { $('login').hidden = false; $('login-error').textContent = 'Не задан адрес сервера в config.js'; }
-else if (password) refresh().then(() => { $('app').hidden = false; }).catch(() => logout());
+else if (password) { $('app').hidden = false; refresh().catch((err) => { if (!password) return; $('cal').innerHTML = `<p class="empty">${esc(err.message)}</p>`; }); }
 else $('login').hidden = false;
 setInterval(() => { if (password && !$('app').hidden && !$('modal').open) refresh().catch(() => {}); }, 60_000);

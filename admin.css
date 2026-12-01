@@ -1,0 +1,62 @@
+/* Админка Party Rooms (бесплатная версия): поверх style.css и panel.css */
+
+/* ---------- Вход: «Сохранить пароль» ---------- */
+.login-card .check, .modal .check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); cursor: pointer; }
+.login-card .check { margin: 8px 0 10px; }
+.login-card .check input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+
+/* ---------- Шапка: заголовок слева, «Выйти» в правом верхнем углу ---------- */
+.adm { max-width: 720px; padding-top: calc(20px + env(safe-area-inset-top)); padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+.adm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+.adm-head h1 { font-size: clamp(26px, 7vw, 38px); }
+.adm-logout { flex-shrink: 0; margin-top: 6px; font-size: 15px; }
+
+/* ---------- Календарь студии — первый экран ---------- */
+.adm-cal { margin-bottom: 18px; }
+.hall-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.hall-tab { min-height: 48px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); font-family: var(--font-display); font-weight: 700; font-size: 17px; letter-spacing: .03em; cursor: pointer; }
+.hall-tab[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.adm .pcal { max-width: none; margin-bottom: 12px; }
+.adm .pc-day { min-height: 52px; }
+.adm .pc-day i { font-size: 10px; font-weight: 600; letter-spacing: 0; }
+/* Красный — бронь с сайта, зелёный — с Авито или по звонку. «Ждёт ответа» — та же краска, но с рамкой-пунктиром */
+.pc-day.site { background: #e5484d; color: #fff; }
+.pc-day.own { background: #2fb36d; color: #04150c; }
+.pc-day.site i, .pc-day.own i { color: inherit; opacity: .9; }
+.pc-day.wait { background: rgba(229, 72, 77, .35); border: 1px dashed #ff8a8e; color: #fff; }
+.pc-day.on { box-shadow: 0 0 0 2px var(--fg); }
+.pc-day.site.on, .pc-day.own.on { opacity: 1; }
+.adm .pc-day.on:not(.site):not(.own) { background: var(--raised); color: var(--fg); }
+.pc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.pc-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { width: 14px; height: 14px; border-radius: 4px; background: var(--raised); display: inline-block; }
+.lg.site { background: #e5484d; }
+.lg.own { background: #2fb36d; }
+.pc-detail { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.pc-detail .bk2 { align-self: stretch; }
+.pc-detail .empty { padding: 0; }
+
+/* ---------- Кнопки действий ---------- */
+.adm-actions { display: flex; flex-direction: column; gap: 10px; margin: 22px 0 28px; }
+.adm-actions .btn { width: 100%; }
+.adm-actions-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.adm-actions-2 .btn { padding-left: 10px; padding-right: 10px; }
+.adm-sub { font-size: 22px; margin-bottom: 12px; }
+
+/* Время обновления — мелко, внизу слева */
+.adm-clock { margin-top: 36px; font-size: 12px; color: var(--muted); opacity: .8; }
+
+/* ---------- Окна: крестик всегда виден, низ не прячется под панелью браузера ---------- */
+.modal { max-height: calc(100dvh - 32px); overscroll-behavior: contain; }
+.modal-close { position: sticky; top: 0; float: right; z-index: 3; margin: -10px -10px 0 8px; }
+.modal-close .icon-btn { background: var(--raised); }
+.modal h2 { clear: none; }
+
+@media (max-width: 640px) {
+  .modal { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0;
+    padding: calc(14px + env(safe-area-inset-top)) 18px calc(40px + env(safe-area-inset-bottom)); }
+  .modal-close { margin: 0 -4px 0 8px; }
+  .modal h2 { font-size: 24px; line-height: 1.15; margin: 6px 0 16px; }
+  .adm-actions-2 .btn { font-size: 15px; }
+}
+.adm .inbox { grid-template-columns: 1fr; }
