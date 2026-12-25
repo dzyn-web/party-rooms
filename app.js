@@ -86,6 +86,8 @@ const vid = (() => {
 // Свой сервер (server.js на Amvera) — адреса /api/…; бесплатная версия (GitHub Pages) — «мозг» на Google Apps Script,
 // его адрес задаёт config.js (window.API_URL). Ответ приводим к одному виду: { status, data }
 const API_URL = window.API_URL || '';
+const defaultMax = document.querySelector('[data-max]')?.href || '';
+const maxContact = url => /^https:\/\/max\.ru\/[A-Za-z0-9_/-]+$/.test(url) ? url : defaultMax;
 async function apiGet() {
   const r = await fetch(API_URL ? API_URL + '?action=halls' : '/api/halls');
   if (!r.ok) throw new Error();
@@ -112,6 +114,12 @@ let photoIndex = {};     // какое фото показано у каждой
 async function load() {
   try {
     data = await apiGet();
+    const maxUrl = maxContact(data.pay?.max);
+    for (const link of document.querySelectorAll('[data-max]')) {
+      link.hidden = !maxUrl;
+      if (link.hidden) link.removeAttribute('href');
+      else link.href = maxUrl;
+    }
     clockDelta = data.now - Math.floor(Date.now() / 60000);
     $('load-error').hidden = true;
     // Первый раз рисуем студии целиком (и подключаем к плавному появлению), дальше раз в минуту — только статус
@@ -152,8 +160,18 @@ function renderCards() {
 // ---------- Студии подробно: фото, описание, удобства пунктами, цены ----------
 function photoHtml(h) {
   const i = photoIndex[h.id] || 0;
-  return `<img src="${h.photos[i]}" alt="Студия ${esc(h.name)}, фото ${i + 1}" width="1800" height="1200" loading="lazy">
-    ${h.photos.length > 1 ? `<div class="dots">${h.photos.map((_, k) => `<button type="button" data-photo="${h.id}:${k}" aria-label="Фото ${k + 1}" aria-current="${k === i}"></button>`).join('')}</div>` : ''}`;
+  const photo = esc(h.photos[i]);
+  const count = h.photos.length;
+  return `<div class="photo-frame">
+    <img class="photo-glow" src="${photo}" alt="" aria-hidden="true" loading="lazy">
+    <img class="photo-full" src="${photo}" alt="${esc(h.name)}, фотография ${i+1} из ${count}" loading="lazy">
+    </div>
+    ${count>1 ? `<div class="photo-nav">
+      <button type="button" data-photo="${h.id}:${(i+count-1)%count}" aria-label="Предыдущее фото">‹</button>
+      <div class="dots">${h.photos.map((_,k)=>`<button type="button" data-photo="${h.id}:${k}" aria-label="Фото ${k+1}" aria-current="${k===i}"></button>`).join('')}</div>
+      <span>${String(i+1).padStart(2,'0')} / ${count}</span>
+      <button type="button" data-photo="${h.id}:${(i+1)%count}" aria-label="Следующее фото">›</button>
+    </div>` : ''}`;
 }
 
 // Удобства: сначала 5 главных, остальные — по кнопке «Показать все удобства»
@@ -217,13 +235,31 @@ $('bath-list').addEventListener('click', (e) => {
   if (!d) return;
   const [id, k] = d.dataset.photo.split(':').map(Number);
   photoIndex[id] = k;
-  document.querySelector(`[data-media="${id}"]`).innerHTML = photoHtml(hallById(id));
+  const box = d.closest('.bath-media');
+  const focusIndex = [...box.querySelectorAll('button')].indexOf(d);
+  box.innerHTML = photoHtml(hallById(id));
+  box.querySelectorAll('button')[focusIndex]?.focus({preventScroll:true});
   track('hall', { hallId: id });
 });
 
 // Шапка над фото первого экрана прозрачная, после прокрутки — плотная
 const header = $('top');
-const onScroll = () => header.classList.toggle('solid', window.scrollY > 40);
+// Отступ равен высоте раскрытой шапки, даже после загрузки шрифтов.
+function sizeHeader() {
+  if (!header.classList.contains('solid')) {
+    document.documentElement.style.setProperty('--top-height', header.offsetHeight + 'px');
+  }
+}
+if ('ResizeObserver' in window) new ResizeObserver(sizeHeader).observe(header);
+window.addEventListener('resize',sizeHeader);
+sizeHeader();
+const onScroll = () => {
+  const compact = window.scrollY > 40;
+  if (compact === header.classList.contains('solid')) return;
+  header.classList.toggle('solid', compact);
+  header.querySelector('.top-contacts').inert = compact;
+  if (!compact) sizeHeader();
+};
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
@@ -626,9 +662,9 @@ function showAnswer(b) {
       catch { dialog.querySelector('details').open=true;area.select();field('copy-draft').textContent='Выделено — скопируйте вручную'; }
     }
     field('copy-draft').onclick=copyDraft;
-    if(/^https:\/\/max\.ru\/[A-Za-z0-9_/-]+$/.test(b.max)) {
+    if(maxContact(b.max)) {
       field('ask-max').hidden=false;
-      field('ask-max').href=b.max;
+      field('ask-max').href=maxContact(b.max);
       field('ask-max').onclick=copyDraft;
       field('ask-hint').textContent+=' Для MAX скопируем текст при переходе. Вставьте его в чат.';
     }
