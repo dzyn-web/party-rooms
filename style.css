@@ -573,3 +573,14 @@ select:focus, .field input:focus, .field textarea:focus { border-color: var(--fg
 .bath-features li.extra-li::before { width: 6px; height: 6px; margin-top: -3px; border: 0; border-radius: 50%; background: var(--brass); transform: none; }
 /* Важное предупреждение (мангал, баня…) — отдельно, жирно, всегда на виду */
 .bath-warn { margin-top: 16px; padding: 14px 16px 14px 18px; border-radius: 12px; border: 1px solid rgba(255, 155, 138, .45); border-left: 3px solid var(--warn); background: rgba(255, 155, 138, .08); font-weight: 700; font-size: 15px; line-height: 1.45; color: var(--fg); }
+
+.answer{width:min(440px,94vw);max-height:90dvh;margin:auto;background:var(--surface);color:var(--fg);padding:24px;border:1px solid var(--line);border-radius:24px;overflow:auto}
+.answer::backdrop{background:#08050dde}
+.answer h2{font-size:clamp(20px,5vw,26px);overflow-wrap:anywhere}
+.answer p,.answer .btn,.answer details{margin-top:14px}
+.answer .btn,.answer textarea{width:100%}
+.answer .btn[hidden]{display:none}
+.answer textarea{background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;margin-block:10px}
+.answer summary{cursor:pointer;color:var(--accent)}
+.answer .link{color:var(--accent);background:none;border:0}
+#answer-date{color:var(--accent)}

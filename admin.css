@@ -19,14 +19,14 @@
 .adm .pcal { max-width: none; margin-bottom: 12px; }
 .adm .pc-day { min-height: 52px; }
 .adm .pc-day i { font-size: 10px; font-weight: 600; letter-spacing: 0; }
-/* Красный — бронь с сайта, зелёный — с Авито или по звонку. «Ждёт ответа» — та же краска, но с рамкой-пунктиром */
+/* Красный — бронь с сайта, жёлтый — Авито, зелёный — звонок. «Ждёт ответа» — та же краска, но с рамкой-пунктиром */
 .pc-day.site { background: #e5484d; color: #fff; }
 .pc-day.own { background: #2fb36d; color: #04150c; }
 .pc-day.site i, .pc-day.own i { color: inherit; opacity: .9; }
 .pc-day.wait { background: rgba(229, 72, 77, .35); border: 1px dashed #ff8a8e; color: #fff; }
 .pc-day.on { box-shadow: 0 0 0 2px var(--fg); }
 .pc-day.site.on, .pc-day.own.on { opacity: 1; }
-.adm .pc-day.on:not(.site):not(.own) { background: var(--raised); color: var(--fg); }
+.adm .pc-day.on:not(.site):not(.own):not(.avito) { background: var(--raised); color: var(--fg); }
 .pc-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .pc-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .lg { width: 14px; height: 14px; border-radius: 4px; background: var(--raised); display: inline-block; }
@@ -60,3 +60,51 @@
   .adm-actions-2 .btn { font-size: 15px; }
 }
 .adm .inbox { grid-template-columns: 1fr; }
+
+.pc-day.avito, .adm .pc-day.avito.on, .lg.avito {background:#ffd450; color:#261b03}
+.pc-day.avito i,.rates .pc-day i{color:inherit;letter-spacing:0}
+.month-lock {display:flex;gap:9px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:15px;cursor:pointer}
+.month-lock input{width:20px;height:20px;accent-color:var(--accent)}
+.rates {padding:10px 7px;max-width:none}
+.rates .pc-grid{gap:3px}
+.rates .pc-day{position:relative;padding:0;min-width:0}
+.rates .pc-day i{font-size:clamp(9px,2.7vw,12px);font-variant-numeric:tabular-nums}
+.rates .special:after{content:'';position:absolute;right:4px;top:5px;width:4px;height:4px;border-radius:50%;background:currentColor}
+.rate-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.rate-fields input{width:100%;min-width:0;max-width:100%;padding-inline:7px;box-sizing:border-box}
+#rate-form h3,#rate-day,#bf-price,#bf-custom{margin-top:16px}
+#rate-day,.season{padding:14px;background:var(--surface);border-radius:16px;margin-block:14px}
+.season summary{font-size:15px;cursor:pointer}
+.season[open] summary{margin-bottom:14px}
+#rate-form .link,#bf-auto,#bf-custom{min-height:40px}
+.save-rate{padding:8px 0;background:var(--bg);z-index:2}
+.save-rate .btn{width:100%}
+#bf-source[hidden],#bf-custom[hidden]{display:none}
+#bf-sum{margin-bottom:0}
+#bf-price{margin-bottom:18px}
+.bk-who,.bk-comment{overflow-wrap:anywhere}
+@media(max-width:380px){
+ .pc-head b{font-size:15px}
+ .adm .pc-day i,.rates .pc-day i{font-size:9px}
+ .modal{padding-inline:12px}
+ .rate-fields input[type=date]{font-size:14px;padding-inline:2px}
+ .hall-tab{font-size:15px}
+}
+
+.adm .pc-day.avito.on, .rates .pc-day.avito.on {background:#ffd450;color:#261b03}
+.pc-detail .btn,.adm-actions .btn,.modal .btn{max-width:100%;white-space:normal;line-height:1.25;text-align:center;padding-block:9px}
+.pc-detail,.pc-detail .bk2,.adm-actions-2>*{min-width:0;max-width:100%}
+.modal-close{position:sticky;float:none;top:calc(-26px);display:flex;justify-content:flex-end;margin:-26px -26px 0;padding:10px 16px;background:var(--bg);pointer-events:none}
+.modal-close button{pointer-events:auto}
+.modal h2{position:sticky;top:calc(-16px);margin:-54px 48px 18px 0;z-index:4;font-size:21px;line-height:1.18;min-height:44px;display:flex;align-items:center;pointer-events:none}
+.modal:has(#bf) h2,.modal:has(#pf) h2{position:static;margin:0 0 16px}
+.modal{scroll-padding-block:78px 92px}
+.rates .pc-day.special:not(.site):not(.own):not(.avito):not(.on) i{color:#ff93c5}
+.rate-fields .field{min-width:0}
+.pc-detail .actions{gap:20px}
+.pc-detail .actions .link,.bk2 .actions .link{min-height:38px}
+.bk2 .actions [data-edit]{color:var(--accent);font-weight:600;margin-left:auto}
+@media(max-width:640px){
+ .modal-close{margin:calc(-14px - env(safe-area-inset-top)) -12px 0;top:calc(-14px - env(safe-area-inset-top));padding:calc(10px + env(safe-area-inset-top)) 12px 10px}
+ .modal h2{top:-4px}
+}

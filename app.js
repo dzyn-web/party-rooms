@@ -34,28 +34,32 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const nightStart = (key) => dayStart(key) + data.checkinHour * 60;
 const nightEnd = (key) => dayStart(addDays(key, 1)) + data.checkoutHour * 60;
 const isFree = (hallId, start, end) => !data.busy.some((b) => b.hallId === hallId && start < b.end && end > b.start);
-const nightFree = (hallId, key) => isFree(hallId, nightStart(key), nightEnd(key));
-// Новый год — пакетом: ночи с 31 декабря и с 1 января сдаются только вместе (заезд 31.12, выезд 02.01)
-const isNY31 = (key) => key.slice(5) === '12-31';
-const isNY1 = (key) => key.slice(5) === '01-01';
-const nyNight = (key) => isNY31(key) || isNY1(key);
-const hasNY = (date, nights) => { for (let i = 0; i < nights; i++) if (nyNight(addDays(date, i))) return true; return false; };
-// Можно ли заехать в эту дату: дата не прошла и ночь свободна. 31 декабря — если свободно и 1 января; с 1 января заезда нет
-const canCheckIn = (hallId, key) => key >= keyOf(nowMin()) && nightFree(hallId, key) && !isNY1(key) && (!isNY31(key) || nightFree(hallId, addDays(key, 1)));
-// Цена ночи: Новый год — половина цены пакета, особая цена на дату, иначе ночь с пятницы — тариф пятницы, с субботы — субботы, остальные — будни
-function nightPrice(hall, key) {
-  if (nyNight(key) && hall.priceNewYear) return isNY31(key) ? Math.ceil(hall.priceNewYear / 2) : Math.floor(hall.priceNewYear / 2);
-  const sp = data.prices[key];
-  if (typeof sp === 'number') return sp;
-  if (sp && sp[hall.id]) return Number(sp[hall.id]);
-  const wd = weekday(key);
-  return wd === 5 ? hall.priceFriday : wd === 6 ? hall.priceSaturday : hall.priceWeekday;
+const ratesOf = id => roomRates(data,hallById(id));
+const nightFree = (id,key) => !ratesOf(id).closed(key) && isFree(id,nightStart(key),nightEnd(key));
+const hasNY = (date,nights) => Array.from({length:nights},(_,i)=>ratesOf(sel.hallId).holiday(addDays(date,i))).some(Boolean);
+function canCheckIn(id,key) {
+  if(key<keyOf(nowMin()) || !nightFree(id,key)) return false;
+  const p = ratesOf(id).holiday(key);
+  if (!p) return true;
+  if (key !== p.start) return false;
+  for(let k=p.start; k<p.end; k=addDays(k,1)) if(!nightFree(id,k)) return false;
+  return true;
 }
+const nightPrice = (hall,key) => roomRates(data,hall).price(key);
+function nextSeason(h) {
+  const today=keyOf(nowMin()), y=Number(today.slice(0,4)), r=roomRates(data,h);
+  return r.season(r.season(y-1).end>today ? y-1 : y);
+}
+const seasonText = p => dateText(p.start)+' — '+dateText(p.end)+' · '+rub(p.total)+' за весь период';
+const baseRate = (h,k='priceWeekday') => roomRates(data,h).rate(keyOf(nowMin()),k);
 const daysBetween = (a, b) => Math.round((dayStart(b) - dayStart(a)) / 1440);
 function stayTotal(hall, date, nights, guests) {
   let sum = 0;
-  for (let i = 0; i < nights; i++) sum += nightPrice(hall, addDays(date, i));
-  return sum + Math.max(0, guests - hall.baseGuests) * hall.extraGuestPrice * nights;
+  for (let i = 0; i < nights; i++) {
+    const key=addDays(date,i);
+    sum+=nightPrice(hall,key)+Math.max(0,guests-hall.baseGuests)*roomRates(data,hall).rate(key,'extraGuestPrice');
+  }
+  return sum;
 }
 // Ближайшие свободные даты заезда для студии
 function freeDates(hallId, count) {
@@ -65,7 +69,7 @@ function freeDates(hallId, count) {
 }
 function hallState(h) {
   const today = keyOf(nowMin());
-  if (nightFree(h.id, today)) return { cls: 'free', text: 'Свободна сегодня' };
+  if (canCheckIn(h.id, today)) return { cls: 'free', text: 'Свободна сегодня' };
   const next = freeDates(h.id, 1)[0];
   return { cls: 'busy', text: next ? `Сегодня занята, свободна с ${dateText(next)}` : 'Занята на ближайшие два месяца' };
 }
@@ -127,7 +131,7 @@ async function load() {
 
 // Отпечаток цен: по нему видно, поменялись ли цены с момента отрисовки
 let shownPrices = null;
-const priceKey = (d) => JSON.stringify([d.halls.map((h) => [h.id, h.priceWeekday, h.priceFriday, h.priceSaturday, h.extraGuestPrice, h.priceNewYear]), d.prices]);
+const priceKey = (d) => JSON.stringify([d.halls.map((h) => [h.id, h.priceWeekday, h.priceFriday, h.priceSaturday, h.extraGuestPrice, h.priceNewYear]), d.prices,d.months]);
 
 // ---------- Три студии карточками: фото, площадь, сколько гостей, цена «от» ----------
 function renderCards() {
@@ -136,7 +140,7 @@ function renderCards() {
       <div class="studio-card-text">
         <h3>${esc(h.name)}</h3>
         <p>${h.area} м² · комфортно до ${h.capacity} гостей</p>
-        <p class="studio-price">от ${rub(h.priceWeekday)} за сутки</p>
+        <p class="studio-price">от ${rub(baseRate(h,'priceWeekday'))} за сутки</p>
         <div class="actions">
           <button class="btn btn-primary btn-sm" type="button" data-book="${h.id}">Выбрать дату</button>
           <a class="link-action" href="#bath-${h.id}">Подробнее</a>
@@ -169,12 +173,12 @@ function renderBaths() {
         ${moreCount(h) ? `<button type="button" class="feat-more" data-feat="${h.id}" aria-expanded="false" aria-controls="feat-${h.id}">Показать всё <span>+${moreCount(h)}</span></button>` : ''}
         ${h.note ? `<p class="bath-warn">${esc(h.note)}</p>` : ''}
         <dl class="bath-prices">
-          <div><dt>Вс–чт</dt><dd>${rub(h.priceWeekday)}</dd></div>
-          <div><dt>Пятница</dt><dd>${rub(h.priceFriday)}</dd></div>
-          <div><dt>Суббота</dt><dd>${rub(h.priceSaturday)}</dd></div>
-          ${h.priceNewYear ? `<div class="ny-price"><dt>Новый год, 31.12–02.01</dt><dd>${rub(h.priceNewYear)} за двое суток</dd></div>` : ''}
+          <div><dt>Вс–чт</dt><dd>${rub(baseRate(h,'priceWeekday'))}</dd></div>
+          <div><dt>Пятница</dt><dd>${rub(baseRate(h,'priceFriday'))}</dd></div>
+          <div><dt>Суббота</dt><dd>${rub(baseRate(h,'priceSaturday'))}</dd></div>
+          ${h.priceNewYear ? `<div class="ny-price"><dt>Новый год</dt><dd>${seasonText(nextSeason(h))}</dd></div>` : ''}
         </dl>
-        <p class="bath-note">Цена за сутки. В базовый тариф аренды входит до ${h.baseGuests} человек, каждый следующий — ${rub(h.extraGuestPrice)}. Комфортно до ${h.capacity} гостей.</p>
+        <p class="bath-note">Цена за сутки. В базовый тариф аренды входит до ${h.baseGuests} человек, каждый следующий — ${rub(baseRate(h,'extraGuestPrice'))}. Комфортно до ${h.capacity} гостей.</p>
         <div class="bath-actions">
           <button class="btn btn-primary" type="button" data-book="${h.id}">Выбрать дату</button>
           <span class="state ${st.cls}" data-state="${h.id}">${st.text}</span>
@@ -186,9 +190,7 @@ function renderBaths() {
 
 // Цены Нового года в «Условиях» — из тех же данных, что и календарь (владелец меняет их в админке)
 function renderNYPrices() {
-  const by = new Map();
-  for (const h of data.halls) if (h.priceNewYear) by.set(h.priceNewYear, [...(by.get(h.priceNewYear) || []), h.name]);
-  const text = [...by].map(([p, names]) => `${names.join(' и ')} — ${rub(p)}`).join(', ');
+  const text=data.halls.map(h=>h.name+' · '+seasonText(nextSeason(h))).join('. ');
   for (const el of document.querySelectorAll('[data-ny-prices]')) if (text) el.textContent = text;
 }
 
@@ -268,8 +270,11 @@ function maxNightsFrom(hallId, key) {
 // Подгоняем выбор под новогодний пакет: нажали 1 января — заезд 31-го; бронь кончается ночью 31-го — добавляем 1-е.
 // Не влезает (занято, слишком долго) — null
 function fitNY(hallId, date, nights) {
-  if (isNY1(date)) { date = addDays(date, -1); nights++; }
-  if (isNY31(addDays(date, nights - 1))) nights++;
+  const rates=ratesOf(hallId);
+  const a=rates.holiday(date), b=rates.holiday(addDays(date,nights-1));
+  const end=b ? b.end : addDays(date,nights);
+  if(a) date=a.start;
+  nights=daysBetween(date,end);
   return canCheckIn(hallId, date) && nights <= maxNightsFrom(hallId, date) ? { date, nights } : null;
 }
 
@@ -292,28 +297,29 @@ function renderCalendar(hall) {
       const key = `${first.slice(0, 8)}${String(d).padStart(2, '0')}`;
       if (key < today || key > last) { cells += `<span class="cal-day past"><b>${d}</b></span>`; continue; }
       // 1 января само по себе не заезд, но нажать можно — выберем пакет 31.12–02.01 или продлим бронь до него
-      const ok = canCheckIn(hall.id, key) || (isNY1(key) && canCheckIn(hall.id, addDays(key, -1)));
+      const pack=roomRates(data,hall).holiday(key);
+      const ok=canCheckIn(hall.id,pack ? pack.start : key);
       const on = inStay(key);
       // Значок ₽ в клетке — отдельным span: на самых узких телефонах прячем его, чтобы цена влезала
       const calRub = (n) => `${n.toLocaleString('ru-RU')}<span class="cur"> ₽</span>`;
-      const label = !ok ? 'занято' : isNY31(key) && hall.priceNewYear ? calRub(hall.priceNewYear) : isNY1(key) && hall.priceNewYear ? '2 суток' : calRub(nightPrice(hall, key));
-      const ariaPrice = !ok ? 'занято' : rub(nightPrice(hall, key));
+      const label = !ok ? (ratesOf(hall.id).closed(key)?'закр.':'занято') : pack ? (key===pack.start ? calRub(pack.total) : 'пакет') : calRub(nightPrice(hall,key));
+      const ariaPrice = !ok ? label : rub(nightPrice(hall,key));
       const cls = on ? ` on${key === sel.date ? ' first' : ''}${key === addDays(sel.date, sel.nights - 1) ? ' last' : ''}` : '';
-      const ny = ok && nyNight(key) && hall.priceNewYear ? ' ny' : '';
+      const ny = ok && pack ? ' ny' : '';
       cells += `<button type="button" class="cal-day${cls}${ny}" data-date="${key}" aria-pressed="${on}" ${ok ? '' : 'disabled'}
-        aria-label="${dateText(key)}, ${ny ? 'Новый год, ' + rub(hall.priceNewYear) + ' за двое суток' : ariaPrice}"><b>${d}</b><i>${label}</i></button>`;
+        aria-label="${dateText(key)}, ${ny ? 'Новый год, ' + seasonText(pack) : ariaPrice}"><b>${d}</b><i>${label}</i></button>`;
     }
-    html += `<div class="cal-month"><p class="cal-title">${MONTHS_TITLE[m - 1]}</p><div class="cal-grid">${cells}</div></div>`;
-    if (m === 12 && hall.priceNewYear) html += `<p class="cal-ny">${nyText(hall)}</p>`;
+    html += `<div class="cal-month"><p class="cal-title">${MONTHS_TITLE[m - 1]} ${y}${ratesOf(hall.id).closed(first)?" · закрыто":""}</p><div class="cal-grid">${cells}</div></div>`;
+    if (m === 12 && hall.priceNewYear) html += `<p class="cal-ny">${nyText(hall,y)}</p>`;
     if (++m > 12) { m = 1; y++; }
   }
   if (`${y}-${String(m).padStart(2, '0')}-01` <= last) html += '<button type="button" class="cal-more" data-more>Показать следующий месяц</button>';
   $('dates').innerHTML = html;
 }
 
-function nyText(hall) {
-  return `<b>Новый год — только на двое суток:</b> заезд 31 декабря в ${pad(data.checkinHour)}, выезд 2 января в ${pad(data.checkoutHour)}. ` +
-    `Студия ${esc(hall.name)} — ${rub(hall.priceNewYear)} за двое суток. Чтобы закрепить дату, нужна предоплата ${data.nyPrepayPercent || 50}% от суммы — так мы уверены, что бронь не отменится в последний момент.`;
+function nyText(hall,year) {
+  const p=roomRates(data,hall).season(year);
+  return '<b>Новый год · '+esc(hall.name)+'</b><br>'+seasonText(p)+'. Предоплата '+(data.nyPrepayPercent||50)+'%.';
 }
 
 function renderForm() {
@@ -322,7 +328,7 @@ function renderForm() {
   $('sheet-sub').textContent = 'Бронирование студии';
   // Все три студии видны сразу — без выпадающего списка
   $('hall-pick').innerHTML = data.halls.map((h) => `<button type="button" class="hall-opt" role="radio" data-hall="${h.id}" aria-checked="${h.id === hall.id}">
-      <b>${esc(h.name)}</b><small>от ${rub(h.priceWeekday)} за сутки</small></button>`).join('');
+      <b>${esc(h.name)}</b><small>от ${rub(baseRate(h,'priceWeekday'))} за сутки</small></button>`).join('');
   if (sel.date && !canCheckIn(hall.id, sel.date)) { sel.date = null; sel.nights = 1; }
   if (sel.date) {
     sel.nights = Math.max(1, Math.min(sel.nights, maxNightsFrom(hall.id, sel.date)));
@@ -341,10 +347,12 @@ function renderForm() {
   $('guests').textContent = sel.guests;
   // Доплата: 500 ₽ за каждого гостя сверх тарифа за сутки. Больше суток — отдельной строкой «× 2 суток = …»
   const extra = Math.max(0, sel.guests - hall.baseGuests);
-  const perNight = extra * hall.extraGuestPrice;
-  $('guests-hint').innerHTML = `В базовый тариф аренды входит до ${hall.baseGuests} человек, каждый следующий — ${rub(hall.extraGuestPrice)}. Комфортно до ${hall.capacity} гостей.` +
+  const fees=Array.from({length:sel.nights},(_,i)=>roomRates(data,hall).rate(sel.date?addDays(sel.date,i):keyOf(nowMin()),'extraGuestPrice'));
+  const perNight = extra * fees[0];
+  $('guests-hint').innerHTML = `В базовый тариф аренды входит до ${hall.baseGuests} человек, каждый следующий — ${rub(fees[0])}. Комфортно до ${hall.capacity} гостей.` +
     (extra ? `<span class="extra">Доплата за ${extra} ${extra % 10 === 1 && extra % 100 !== 11 ? 'гостя' : 'гостей'}: +${rub(perNight)}</span>` +
       (sel.nights > 1 ? `<span class="extra">× ${nightsText(sel.nights)} = ${rub(perNight * sel.nights)}</span>` : '') : '');
+  if(new Set(fees).size>1) $('guests-hint').textContent='Доплата за гостей сверх '+hall.baseGuests+' за весь период: '+rub(extra*fees.reduce((a,b)=>a+b,0));
   renderOverflow();
   renderSummary();
 }
@@ -371,7 +379,7 @@ function missing() {
 
 function renderSummary() {
   const hall = hallById(sel.hallId);
-  $('total').textContent = sel.date ? rub(stayTotal(hall, sel.date, sel.nights, sel.guests)) : `от ${rub(hall.priceWeekday)}`;
+  $('total').textContent = sel.date ? rub(stayTotal(hall, sel.date, sel.nights, sel.guests)) : `от ${rub(baseRate(hall))}`;
   const left = missing();
   $('summary-hint').textContent = left.length ? 'Осталось: ' + left.join(', ') : choiceText();
   $('submit').disabled = left.length > 0;
@@ -388,7 +396,7 @@ $('dates').onclick = (e) => {
   if (!b || b.disabled) return;
   const key = b.dataset.date;
   // Продлеваем, если выбрана одна дата или ровно новогодний пакет (31.12 на двое суток)
-  const single = sel.date && (sel.nights === 1 || (isNY31(sel.date) && sel.nights === 2));
+  const single = sel.date && (sel.nights === 1 || (ratesOf(sel.hallId).holiday(sel.date)?.end === addDays(sel.date,sel.nights)));
   const longer = single && key >= addDays(sel.date, sel.nights) ? fitNY(sel.hallId, sel.date, daysBetween(sel.date, key) + 1) : null;
   const next = longer || fitNY(sel.hallId, key, 1);
   if (!next) return;
@@ -505,6 +513,7 @@ $('form').addEventListener('submit', async (e) => {
   const hall = hallById(sel.hallId);
   try {
     const { status, data: res } = await apiBook({
+      expectedTotal:stayTotal(hall,sel.date,sel.nights,sel.guests),
       hallId: sel.hallId, date: sel.date, nights: sel.nights, guests: sel.guests,
       name: $('name').value.trim(), phone: '7' + phoneDigits(), comment: $('comment').value.trim(), website: $('website').value,
     });
@@ -512,6 +521,7 @@ $('form').addEventListener('submit', async (e) => {
     if ($('error').textContent.startsWith('Сохраняем бронь')) $('error').textContent = '';
     if (status === 201) {
       // Бронь окончательная после предоплаты — сразу показываем итог и кнопку «Готов внести предоплату»
+      if(res.ticket) followTicket({ticket:res.ticket,id:res.id,until:Date.now()+86400000});
       showDone(hall, res);
       $('form').hidden = true;
       $('done').hidden = false;
@@ -561,6 +571,74 @@ function reveal() {
     if (revealer) revealer.observe(el); else el.classList.add('in');
   }
 }
+
+// Только непрозрачный ключ хранится в текущей вкладке. Статус проверяем после ручного подтверждения.
+let pendingTicket, checkingTicket = false;
+try { pendingTicket = JSON.parse(sessionStorage.getItem('pr-ticket')); } catch {}
+function followTicket(value) {
+  pendingTicket = value;
+  try {
+    if(value) sessionStorage.setItem('pr-ticket',JSON.stringify(value));
+    else sessionStorage.removeItem('pr-ticket');
+  } catch {}
+}
+async function checkTicket() {
+  const t = pendingTicket;
+  if (!API_URL || !t || checkingTicket || document.hidden || sending) return;
+  if(Date.now()>t.until) return followTicket(null);
+  if(!$('sheet').hidden && !$('form').hidden) return;
+  checkingTicket = true;
+  try {
+    const res = await fetch(API_URL,{method:'POST',body:JSON.stringify({action:'status',id:t.id,ticket:t.ticket})});
+    const b = await res.json();
+    if(t!==pendingTicket || b.status==='new' || (!$('sheet').hidden && !$('form').hidden)) return;
+    if(b.status===404) return followTicket(null);
+    if(!b.ok) return;
+    if(!$('sheet').hidden) closeSheet();
+    showAnswer(b);
+    followTicket(null);
+  } catch {} finally { checkingTicket=false; }
+}
+function showAnswer(b) {
+  document.querySelectorAll('dialog.answer:not([open])').forEach(el=>el.remove());
+  const ok=b.status==='confirmed';
+  const dialog=document.createElement('dialog');
+  dialog.className='answer';
+  dialog.innerHTML=ok ? `<h2>Бронь подтверждена</h2>
+    <p id="answer-date"></p><p>Здравствуйте! Спасибо, что выбрали Party Rooms. У вас остались вопросы?</p>
+    <form method="dialog"><button class="btn btn-primary">Нет, спасибо, всё понятно</button></form>
+    <a class="btn btn-secondary" id="ask-tg" target="_blank" rel="noopener noreferrer">Написать в Telegram</a>
+    <a class="btn btn-secondary" id="ask-max" target="_blank" rel="noopener noreferrer" hidden>Написать в MAX</a>
+    <p class="hint" id="ask-hint">В Telegram проверьте черновик, допишите вопрос и отправьте сообщение.</p>
+    <details><summary>Текст для сообщения</summary><textarea readonly rows="6" aria-label="Ваше сообщение"></textarea><button type="button" class="link" id="copy-draft">Скопировать текст</button></details>`
+    : '<h2>Бронь не подтверждена</h2><p>Свяжитесь со студией для уточнения деталей.</p><form method="dialog"><button class="btn btn-primary">Закрыть</button></form>';
+  document.body.append(dialog);
+  if(ok) {
+    const field = id => dialog.querySelector('#'+id);
+    const info=b.hall+' · '+b.date.split('-').reverse().join('.')+' — '+b.checkout.split('-').reverse().join('.');
+    field('answer-date').textContent=info;
+    const draft=[b.name,b.phone,info].filter(Boolean).join(', ')+'\n\nЗдравствуйте! Подскажите, пожалуйста, ';
+    const area=dialog.querySelector('textarea');
+    area.value=draft;
+    field('ask-tg').href='https://t.me/+79996409666?text='+encodeURIComponent(draft);
+    async function copyDraft() {
+      try { await navigator.clipboard.writeText(draft); field('copy-draft').textContent='Скопировано'; }
+      catch { dialog.querySelector('details').open=true;area.select();field('copy-draft').textContent='Выделено — скопируйте вручную'; }
+    }
+    field('copy-draft').onclick=copyDraft;
+    if(/^https:\/\/max\.ru\/[A-Za-z0-9_/-]+$/.test(b.max)) {
+      field('ask-max').hidden=false;
+      field('ask-max').href=b.max;
+      field('ask-max').onclick=copyDraft;
+      field('ask-hint').textContent+=' Для MAX скопируем текст при переходе. Вставьте его в чат.';
+    }
+  }
+  dialog.onclose=()=>dialog.remove();
+  dialog.showModal();
+}
+setInterval(checkTicket,20000);
+document.addEventListener('visibilitychange',checkTicket);
+checkTicket();
 
 track('view');
 // Студии и цены из файла сайта рисуем сразу — не ждём сервер (Google отвечает 3–7 секунд).
